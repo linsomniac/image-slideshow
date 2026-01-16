@@ -56,6 +56,76 @@ const params3 = new URLSearchParams('sleepTime=invalid');
 const sleepTime3 = parseInt(params3.get('sleepTime'), 10) || 5000;
 assert(sleepTime3 === 5000, 'Invalid sleepTime falls back to default');
 
+console.log('\n=== Sleep Time Validation Tests ===');
+// AIDEV-NOTE: Test sleep time clamping to safe range (500ms - 60000ms)
+const MIN_SLEEP_TIME = 500;
+const MAX_SLEEP_TIME = 60000;
+
+function validateSleepTime(value) {
+    const parsed = parseInt(value, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+        return 5000;
+    }
+    return Math.max(MIN_SLEEP_TIME, Math.min(MAX_SLEEP_TIME, parsed));
+}
+
+assert(validateSleepTime('5000') === 5000, 'Normal sleepTime passes through');
+assert(validateSleepTime('100') === 500, 'Too small sleepTime is clamped to minimum');
+assert(validateSleepTime('100000') === 60000, 'Too large sleepTime is clamped to maximum');
+assert(validateSleepTime('-1000') === 5000, 'Negative sleepTime falls back to default');
+assert(validateSleepTime('0') === 5000, 'Zero sleepTime falls back to default');
+assert(validateSleepTime('invalid') === 5000, 'Non-numeric sleepTime falls back to default');
+assert(validateSleepTime(null) === 5000, 'Null sleepTime falls back to default');
+
+console.log('\n=== Failed Image Tracking Tests ===');
+// AIDEV-NOTE: Test failed image tracking and skipping logic
+function findNextValidIndex(images, failedImages, currentIndex, direction = 1) {
+    const validImages = images.length - failedImages.size;
+    if (validImages <= 0) return -1;
+
+    let index = currentIndex;
+    let attempts = 0;
+
+    while (attempts < images.length) {
+        index = (index + direction + images.length) % images.length;
+        if (!failedImages.has(images[index])) {
+            return index;
+        }
+        attempts++;
+    }
+    return -1;
+}
+
+const testImages = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'];
+let testFailedImages = new Set();
+
+assert(findNextValidIndex(testImages, testFailedImages, 0, 1) === 1, 'Finds next image when none failed');
+assert(findNextValidIndex(testImages, testFailedImages, 3, 1) === 0, 'Wraps around to start');
+assert(findNextValidIndex(testImages, testFailedImages, 0, -1) === 3, 'Finds previous image');
+
+testFailedImages.add('b.jpg');
+assert(findNextValidIndex(testImages, testFailedImages, 0, 1) === 2, 'Skips failed image');
+
+testFailedImages.add('c.jpg');
+testFailedImages.add('d.jpg');
+assert(findNextValidIndex(testImages, testFailedImages, 0, 1) === 0, 'Returns to current if only valid one');
+
+testFailedImages.add('a.jpg');
+assert(findNextValidIndex(testImages, testFailedImages, 0, 1) === -1, 'Returns -1 when all images failed');
+
+console.log('\n=== Touch/Click Double-Fire Prevention Tests ===');
+// AIDEV-NOTE: Conceptual test for touch/click double-fire prevention
+let lastTouchEndTime = 0;
+
+function shouldIgnoreClick(clickTime, lastTouchTime) {
+    return clickTime - lastTouchTime < 300;
+}
+
+lastTouchEndTime = 1000;
+assert(shouldIgnoreClick(1100, lastTouchEndTime) === true, 'Ignores click within 300ms of touch');
+assert(shouldIgnoreClick(1400, lastTouchEndTime) === false, 'Allows click after 300ms of touch');
+assert(shouldIgnoreClick(500, lastTouchEndTime) === true, 'Handles edge case of time wrapping');
+
 console.log('\n=== Image List Parsing Tests ===');
 function parseImageList(text) {
     return text.split('\n')

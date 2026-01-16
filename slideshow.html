@@ -156,19 +156,25 @@
         // Configuration is read from URL parameters: imageListUrl, sleepTime
 
         class Slideshow {
+            // AIDEV-NOTE: Minimum and maximum sleep time to prevent CPU issues
+            static MIN_SLEEP_TIME = 500;
+            static MAX_SLEEP_TIME = 60000;
+
             constructor() {
                 // Configuration from URL parameters
                 const params = new URLSearchParams(window.location.search);
-                this.imageListUrl = params.get('imageListUrl') || 'images.txt';
-                this.sleepTime = parseInt(params.get('sleepTime'), 10) || 5000;
+                this.imageListUrl = this.validateImageListUrl(params.get('imageListUrl') || 'images.txt');
+                this.sleepTime = this.validateSleepTime(params.get('sleepTime'));
 
                 // State
                 this.images = [];
+                this.failedImages = new Set(); // Track failed image URLs
                 this.currentIndex = 0;
                 this.isPaused = false;
                 this.isInfoVisible = false;
                 this.timer = null;
                 this.isTransitioning = false;
+                this.lastTouchEndTime = 0; // Track touch end to prevent click double-fire
 
                 // DOM elements
                 this.container = document.getElementById('slideshow');
@@ -189,6 +195,50 @@
                 this.lastTapTime = 0;
 
                 this.init();
+            }
+
+            // AIDEV-NOTE: Security - validate imageListUrl to prevent arbitrary cross-origin requests
+            // Only allows relative URLs or same-origin URLs by default
+            validateImageListUrl(url) {
+                if (!url) return 'images.txt';
+
+                // Check if it's an absolute URL with a protocol
+                if (url.includes('://')) {
+                    try {
+                        const urlObj = new URL(url);
+                        const currentOrigin = window.location.origin;
+
+                        // Allow same-origin URLs
+                        if (urlObj.origin === currentOrigin) {
+                            return url;
+                        }
+
+                        // Block cross-origin requests for security
+                        console.warn('Cross-origin imageListUrl blocked for security. Using default.');
+                        return 'images.txt';
+                    } catch (e) {
+                        console.warn('Invalid imageListUrl. Using default.');
+                        return 'images.txt';
+                    }
+                }
+
+                // Relative URLs are allowed
+                return url;
+            }
+
+            // AIDEV-NOTE: Validate sleepTime to prevent tight loops or excessive delays
+            validateSleepTime(value) {
+                const parsed = parseInt(value, 10);
+
+                if (!Number.isFinite(parsed) || parsed <= 0) {
+                    return 5000; // Default
+                }
+
+                // Clamp to safe range
+                return Math.max(
+                    Slideshow.MIN_SLEEP_TIME,
+                    Math.min(Slideshow.MAX_SLEEP_TIME, parsed)
+                );
             }
 
             // AIDEV-NOTE: Fisher-Yates shuffle algorithm for randomizing image order
@@ -260,7 +310,19 @@
                 this.currentSlide.addEventListener('transitionend', () => this.handleTransitionEnd());
             }
 
+            // AIDEV-NOTE: Robust image loading with error tracking and retry logic
             async loadCurrentImage() {
+                // Skip failed images
+                while (this.failedImages.has(this.images[this.currentIndex])) {
+                    this.currentIndex = (this.currentIndex + 1) % this.images.length;
+
+                    // Check if all images have failed
+                    if (this.failedImages.size >= this.images.length) {
+                        this.showMessage('Error: All images failed to load', true);
+                        return;
+                    }
+                }
+
                 return new Promise((resolve, reject) => {
                     const src = this.images[this.currentIndex];
                     this.currentImage.onload = () => {
@@ -270,9 +332,18 @@
                     };
                     this.currentImage.onerror = () => {
                         console.error('Failed to load image:', src);
-                        // Skip to next image on error
-                        this.nextSlideAction();
-                        resolve();
+                        this.failedImages.add(src);
+
+                        // Check if all images have failed
+                        if (this.failedImages.size >= this.images.length) {
+                            this.showMessage('Error: All images failed to load', true);
+                            resolve();
+                            return;
+                        }
+
+                        // Skip to next valid image
+                        this.currentIndex = (this.currentIndex + 1) % this.images.length;
+                        this.loadCurrentImage().then(resolve);
                     };
                     this.currentImage.src = src;
                 });
@@ -280,8 +351,10 @@
 
             // AIDEV-NOTE: Preloading ensures smooth transitions by loading the next image in advance
             preloadNextImage() {
-                const nextIndex = (this.currentIndex + 1) % this.images.length;
-                this.nextImage.src = this.images[nextIndex];
+                const nextIndex = this.findNextValidIndex(this.currentIndex, 1);
+                if (nextIndex !== -1) {
+                    this.nextImage.src = this.images[nextIndex];
+                }
             }
 
             startSlideshow() {
@@ -300,15 +373,41 @@
                 }
             }
 
+            // AIDEV-NOTE: Find next valid image index, skipping failed images
+            findNextValidIndex(startIndex, direction = 1) {
+                const validImages = this.images.length - this.failedImages.size;
+                if (validImages <= 0) return -1;
+
+                let index = startIndex;
+                let attempts = 0;
+
+                while (attempts < this.images.length) {
+                    index = (index + direction + this.images.length) % this.images.length;
+                    if (!this.failedImages.has(this.images[index])) {
+                        return index;
+                    }
+                    attempts++;
+                }
+
+                return -1;
+            }
+
             // AIDEV-NOTE: Transition animation - slides current image left, brings next from right
             async nextSlideAction() {
-                if (this.isTransitioning || this.images.length <= 1) return;
+                const validImages = this.images.length - this.failedImages.size;
+                if (this.isTransitioning || validImages <= 1) return;
 
                 this.stopSlideshow();
                 this.isTransitioning = true;
 
-                // Prepare next image
-                const nextIndex = (this.currentIndex + 1) % this.images.length;
+                // Find next valid image
+                const nextIndex = this.findNextValidIndex(this.currentIndex, 1);
+                if (nextIndex === -1) {
+                    this.isTransitioning = false;
+                    this.showMessage('Error: No valid images remaining', true);
+                    return;
+                }
+
                 this.nextImage.src = this.images[nextIndex];
 
                 // Wait for next image to load
@@ -317,7 +416,11 @@
                         resolve();
                     } else {
                         this.nextImage.onload = resolve;
-                        this.nextImage.onerror = resolve;
+                        this.nextImage.onerror = () => {
+                            // Mark as failed and find another
+                            this.failedImages.add(this.images[nextIndex]);
+                            resolve();
+                        };
                     }
                 });
 
@@ -342,13 +445,20 @@
             }
 
             async prevSlideAction() {
-                if (this.isTransitioning || this.images.length <= 1) return;
+                const validImages = this.images.length - this.failedImages.size;
+                if (this.isTransitioning || validImages <= 1) return;
 
                 this.stopSlideshow();
                 this.isTransitioning = true;
 
-                // Prepare previous image
-                const prevIndex = (this.currentIndex - 1 + this.images.length) % this.images.length;
+                // Find previous valid image
+                const prevIndex = this.findNextValidIndex(this.currentIndex, -1);
+                if (prevIndex === -1) {
+                    this.isTransitioning = false;
+                    this.showMessage('Error: No valid images remaining', true);
+                    return;
+                }
+
                 this.nextImage.src = this.images[prevIndex];
 
                 // Wait for image to load
@@ -357,7 +467,11 @@
                         resolve();
                     } else {
                         this.nextImage.onload = resolve;
-                        this.nextImage.onerror = resolve;
+                        this.nextImage.onerror = () => {
+                            // Mark as failed
+                            this.failedImages.add(this.images[prevIndex]);
+                            resolve();
+                        };
                     }
                 });
 
@@ -382,6 +496,9 @@
             }
 
             handleTransitionEnd() {
+                // AIDEV-NOTE: Guard against multiple transitionend events from different properties
+                if (!this.isTransitioning) return;
+
                 // Swap slide references
                 const tempSlide = this.currentSlide;
                 const tempImage = this.currentImage;
@@ -469,6 +586,8 @@
                 // Check for tap (not a swipe)
                 if (Math.abs(deltaX) < tapThreshold && Math.abs(deltaY) < tapThreshold) {
                     const now = Date.now();
+                    // AIDEV-NOTE: Track touch end time to prevent click double-fire on mobile
+                    this.lastTouchEndTime = now;
 
                     // Hide info card if visible
                     if (this.isInfoVisible) {
@@ -495,7 +614,13 @@
             }
 
             // Desktop click handler
+            // AIDEV-NOTE: Ignore synthetic clicks that fire after touch events on mobile
             handleClick(e) {
+                // Ignore clicks that occur within 300ms of a touch end (synthetic click)
+                if (Date.now() - this.lastTouchEndTime < 300) {
+                    return;
+                }
+
                 // Hide info card if visible
                 if (this.isInfoVisible) {
                     this.toggleInfoCard();
