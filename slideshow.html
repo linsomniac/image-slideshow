@@ -170,6 +170,52 @@
     <div class="message" id="message"></div>
 
     <script>
+        // AIDEV-NOTE: Separate preloader using hidden Image() objects to prime browser cache
+        // This avoids race conditions with the display elements by keeping preloading
+        // completely decoupled from the DOM display elements
+        class ImagePreloader {
+            constructor() {
+                this.cacheSize = 5;
+                this.cache = new Map(); // url -> Image object
+            }
+
+            // Update cache to have next N images starting from currentIndex
+            ensureCached(images, failedImages, currentIndex, findNextValidIndex) {
+                const urlsToCache = this._getNextNUrls(images, failedImages, currentIndex, findNextValidIndex);
+
+                // Remove URLs no longer in the window
+                for (const url of this.cache.keys()) {
+                    if (!urlsToCache.includes(url)) {
+                        this.cache.delete(url);
+                    }
+                }
+
+                // Add new URLs
+                for (const url of urlsToCache) {
+                    if (!this.cache.has(url)) {
+                        this._preloadImage(url);
+                    }
+                }
+            }
+
+            _getNextNUrls(images, failedImages, startIndex, findNextValidIndex) {
+                const urls = [];
+                let index = startIndex;
+                for (let i = 0; i < this.cacheSize; i++) {
+                    index = findNextValidIndex(index, 1);
+                    if (index === -1) break;
+                    urls.push(images[index]);
+                }
+                return urls;
+            }
+
+            _preloadImage(url) {
+                const img = new Image();
+                img.src = url;
+                this.cache.set(url, img);
+            }
+        }
+
         // AIDEV-NOTE: Main slideshow controller - handles all slideshow logic
         // Configuration is in the <head> section at top of file, overridden by URL parameters
 
@@ -198,6 +244,9 @@
                 this.timer = null;
                 this.isTransitioning = false;
                 this.lastTouchEndTime = 0; // Track touch end to prevent click double-fire
+
+                // Background preloader for next 5 images
+                this.preloader = new ImagePreloader();
 
                 // DOM elements
                 this.container = document.getElementById('slideshow');
@@ -366,8 +415,11 @@
                 return new Promise((resolve, reject) => {
                     const src = this.images[this.currentIndex];
                     this.currentImage.onload = () => {
-                        // Preload next image
-                        this.preloadNextImage();
+                        // Prime cache with next 5 images
+                        this.preloader.ensureCached(
+                            this.images, this.failedImages, this.currentIndex,
+                            this.findNextValidIndex.bind(this)
+                        );
                         resolve();
                     };
                     this.currentImage.onerror = () => {
@@ -387,14 +439,6 @@
                     };
                     this.currentImage.src = src;
                 });
-            }
-
-            // AIDEV-NOTE: Preloading ensures smooth transitions by loading the next image in advance
-            preloadNextImage() {
-                const nextIndex = this.findNextValidIndex(this.currentIndex, 1);
-                if (nextIndex !== -1) {
-                    this.nextImage.src = this.images[nextIndex];
-                }
             }
 
             startSlideshow() {
@@ -448,19 +492,30 @@
                     return;
                 }
 
-                this.nextImage.src = this.images[nextIndex];
+                // AIDEV-NOTE: Store target URL to fix race condition - we must wait for
+                // THIS SPECIFIC URL to load, not just check if any image is complete
+                const targetUrl = this.images[nextIndex];
+                this.nextImage.src = targetUrl;
 
-                // Wait for next image to load
+                // Wait for THIS SPECIFIC URL to load (fixes race condition)
                 await new Promise(resolve => {
-                    if (this.nextImage.complete) {
+                    // Must check both complete AND that src matches what we set
+                    if (this.nextImage.complete && this.nextImage.src === targetUrl) {
                         resolve();
                     } else {
-                        this.nextImage.onload = resolve;
-                        this.nextImage.onerror = () => {
-                            // Mark as failed and find another
-                            this.failedImages.add(this.images[nextIndex]);
+                        const onLoad = () => {
+                            this.nextImage.removeEventListener('load', onLoad);
+                            this.nextImage.removeEventListener('error', onError);
                             resolve();
                         };
+                        const onError = () => {
+                            this.nextImage.removeEventListener('load', onLoad);
+                            this.nextImage.removeEventListener('error', onError);
+                            this.failedImages.add(targetUrl);
+                            resolve();
+                        };
+                        this.nextImage.addEventListener('load', onLoad);
+                        this.nextImage.addEventListener('error', onError);
                     }
                 });
 
@@ -499,19 +554,28 @@
                     return;
                 }
 
-                this.nextImage.src = this.images[prevIndex];
+                // AIDEV-NOTE: Store target URL to fix race condition (same pattern as nextSlideAction)
+                const targetUrl = this.images[prevIndex];
+                this.nextImage.src = targetUrl;
 
-                // Wait for image to load
+                // Wait for THIS SPECIFIC URL to load (fixes race condition)
                 await new Promise(resolve => {
-                    if (this.nextImage.complete) {
+                    if (this.nextImage.complete && this.nextImage.src === targetUrl) {
                         resolve();
                     } else {
-                        this.nextImage.onload = resolve;
-                        this.nextImage.onerror = () => {
-                            // Mark as failed
-                            this.failedImages.add(this.images[prevIndex]);
+                        const onLoad = () => {
+                            this.nextImage.removeEventListener('load', onLoad);
+                            this.nextImage.removeEventListener('error', onError);
                             resolve();
                         };
+                        const onError = () => {
+                            this.nextImage.removeEventListener('load', onLoad);
+                            this.nextImage.removeEventListener('error', onError);
+                            this.failedImages.add(targetUrl);
+                            resolve();
+                        };
+                        this.nextImage.addEventListener('load', onLoad);
+                        this.nextImage.addEventListener('error', onError);
                     }
                 });
 
@@ -558,8 +622,11 @@
 
                 this.isTransitioning = false;
 
-                // Preload next image
-                this.preloadNextImage();
+                // Update preload cache with next 5 images
+                this.preloader.ensureCached(
+                    this.images, this.failedImages, this.currentIndex,
+                    this.findNextValidIndex.bind(this)
+                );
 
                 // Resume slideshow
                 this.startSlideshow();
