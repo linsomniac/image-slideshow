@@ -42,7 +42,25 @@ A single-file HTML+JavaScript image slideshow application with touch support, sm
 
 ### Configuration
 
-Configure via URL parameters:
+Configuration can be set in two ways:
+
+#### 1. Edit defaults in the file
+
+At the top of `slideshow.html`, edit the `CONFIG` object:
+
+```javascript
+const CONFIG = {
+    // Path to the image list file (one image URL per line)
+    imageListUrl: 'images.txt',
+
+    // Time between slides in milliseconds (will be clamped to 500-60000)
+    sleepTime: 5000,
+};
+```
+
+#### 2. Override via URL parameters
+
+URL parameters override the file defaults:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
