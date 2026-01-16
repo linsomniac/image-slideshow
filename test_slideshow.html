@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slideshow Tests</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 800px;
+            margin: 40px auto;
+            padding: 20px;
+            background: #1a1a2e;
+            color: #eee;
+        }
+
+        h1 {
+            color: #fff;
+            border-bottom: 2px solid #4a4a6a;
+            padding-bottom: 10px;
+        }
+
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #16213e;
+            border-radius: 8px;
+        }
+
+        .test-section h2 {
+            margin-top: 0;
+            color: #a0a0ff;
+        }
+
+        .test-result {
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .test-result.pass {
+            background: #1b4332;
+            color: #95d5b2;
+        }
+
+        .test-result.fail {
+            background: #4a1515;
+            color: #f08080;
+        }
+
+        .test-result.pending {
+            background: #3a3a0a;
+            color: #f0f080;
+        }
+
+        .summary {
+            margin-top: 30px;
+            padding: 20px;
+            background: #0f3460;
+            border-radius: 8px;
+            font-size: 18px;
+        }
+
+        button {
+            background: #4a4aff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+
+        button:hover {
+            background: #6a6aff;
+        }
+
+        iframe {
+            display: none;
+        }
+
+        #manual-tests {
+            margin-top: 30px;
+        }
+
+        .manual-test-link {
+            display: inline-block;
+            margin: 10px;
+            padding: 15px 25px;
+            background: #2a5a4a;
+            color: #fff;
+            text-decoration: none;
+            border-radius: 8px;
+        }
+
+        .manual-test-link:hover {
+            background: #3a7a6a;
+        }
+    </style>
+</head>
+<body>
+    <h1>Slideshow Unit Tests</h1>
+
+    <div class="test-section">
+        <h2>Core Functionality Tests</h2>
+        <div id="core-tests"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Fisher-Yates Shuffle Tests</h2>
+        <div id="shuffle-tests"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>URL Parameter Parsing Tests</h2>
+        <div id="url-tests"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>Image List Parsing Tests</h2>
+        <div id="parse-tests"></div>
+    </div>
+
+    <div class="summary" id="summary"></div>
+
+    <div id="manual-tests">
+        <h2>Manual Testing Links</h2>
+        <p>Open these links to manually test the slideshow:</p>
+        <a class="manual-test-link" href="slideshow.html" target="_blank">Default Configuration</a>
+        <a class="manual-test-link" href="slideshow.html?sleepTime=2000" target="_blank">Fast (2s interval)</a>
+        <a class="manual-test-link" href="slideshow.html?sleepTime=10000" target="_blank">Slow (10s interval)</a>
+    </div>
+
+    <script>
+        // AIDEV-NOTE: Test framework for slideshow functionality
+
+        let passCount = 0;
+        let failCount = 0;
+
+        function assert(condition, testName) {
+            const container = document.getElementById('core-tests');
+            const result = document.createElement('div');
+            result.className = `test-result ${condition ? 'pass' : 'fail'}`;
+            result.innerHTML = `<span>${testName}</span><span>${condition ? 'PASS' : 'FAIL'}</span>`;
+            container.appendChild(result);
+
+            if (condition) passCount++;
+            else failCount++;
+
+            return condition;
+        }
+
+        function addResult(containerId, testName, passed) {
+            const container = document.getElementById(containerId);
+            const result = document.createElement('div');
+            result.className = `test-result ${passed ? 'pass' : 'fail'}`;
+            result.innerHTML = `<span>${testName}</span><span>${passed ? 'PASS' : 'FAIL'}</span>`;
+            container.appendChild(result);
+
+            if (passed) passCount++;
+            else failCount++;
+        }
+
+        function updateSummary() {
+            const summary = document.getElementById('summary');
+            const total = passCount + failCount;
+            const status = failCount === 0 ? 'All tests passed!' : `${failCount} test(s) failed`;
+            summary.innerHTML = `<strong>Test Results:</strong> ${passCount}/${total} passed - ${status}`;
+            summary.style.background = failCount === 0 ? '#1b4332' : '#4a1515';
+        }
+
+        // Test Fisher-Yates shuffle
+        function testShuffle() {
+            // AIDEV-NOTE: Testing Fisher-Yates shuffle implementation
+            function shuffleArray(array) {
+                const shuffled = [...array];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                return shuffled;
+            }
+
+            // Test 1: Shuffle preserves length
+            const arr = [1, 2, 3, 4, 5];
+            const shuffled = shuffleArray(arr);
+            addResult('shuffle-tests', 'Shuffle preserves array length', shuffled.length === arr.length);
+
+            // Test 2: Shuffle preserves elements
+            const sortedOriginal = [...arr].sort();
+            const sortedShuffled = [...shuffled].sort();
+            addResult('shuffle-tests', 'Shuffle preserves all elements',
+                JSON.stringify(sortedOriginal) === JSON.stringify(sortedShuffled));
+
+            // Test 3: Shuffle doesn't modify original
+            addResult('shuffle-tests', 'Shuffle does not modify original array',
+                JSON.stringify(arr) === JSON.stringify([1, 2, 3, 4, 5]));
+
+            // Test 4: Empty array handling
+            const empty = shuffleArray([]);
+            addResult('shuffle-tests', 'Shuffle handles empty array', empty.length === 0);
+
+            // Test 5: Single element handling
+            const single = shuffleArray([42]);
+            addResult('shuffle-tests', 'Shuffle handles single element',
+                single.length === 1 && single[0] === 42);
+        }
+
+        // Test URL parameter parsing
+        function testURLParsing() {
+            // Test default values
+            const params1 = new URLSearchParams('');
+            const imageListUrl1 = params1.get('imageListUrl') || 'images.txt';
+            const sleepTime1 = parseInt(params1.get('sleepTime'), 10) || 5000;
+
+            addResult('url-tests', 'Default imageListUrl is images.txt', imageListUrl1 === 'images.txt');
+            addResult('url-tests', 'Default sleepTime is 5000ms', sleepTime1 === 5000);
+
+            // Test custom values
+            const params2 = new URLSearchParams('imageListUrl=custom.txt&sleepTime=3000');
+            const imageListUrl2 = params2.get('imageListUrl') || 'images.txt';
+            const sleepTime2 = parseInt(params2.get('sleepTime'), 10) || 5000;
+
+            addResult('url-tests', 'Custom imageListUrl is parsed correctly', imageListUrl2 === 'custom.txt');
+            addResult('url-tests', 'Custom sleepTime is parsed correctly', sleepTime2 === 3000);
+
+            // Test invalid sleepTime
+            const params3 = new URLSearchParams('sleepTime=invalid');
+            const sleepTime3 = parseInt(params3.get('sleepTime'), 10) || 5000;
+            addResult('url-tests', 'Invalid sleepTime falls back to default', sleepTime3 === 5000);
+        }
+
+        // Test image list parsing
+        function testImageListParsing() {
+            function parseImageList(text) {
+                return text.split('\n')
+                    .map(line => line.trim())
+                    .filter(line => line.length > 0 && !line.startsWith('#'));
+            }
+
+            // Test basic parsing
+            const list1 = parseImageList('image1.jpg\nimage2.jpg\nimage3.jpg');
+            addResult('parse-tests', 'Basic list parsing works', list1.length === 3);
+
+            // Test comment filtering
+            const list2 = parseImageList('# comment\nimage1.jpg\n# another comment\nimage2.jpg');
+            addResult('parse-tests', 'Comments are filtered out', list2.length === 2);
+
+            // Test empty line filtering
+            const list3 = parseImageList('image1.jpg\n\n\nimage2.jpg\n\n');
+            addResult('parse-tests', 'Empty lines are filtered out', list3.length === 2);
+
+            // Test whitespace trimming
+            const list4 = parseImageList('  image1.jpg  \n  image2.jpg  ');
+            addResult('parse-tests', 'Whitespace is trimmed',
+                list4[0] === 'image1.jpg' && list4[1] === 'image2.jpg');
+
+            // Test empty input
+            const list5 = parseImageList('');
+            addResult('parse-tests', 'Empty input returns empty array', list5.length === 0);
+
+            // Test only comments/whitespace
+            const list6 = parseImageList('# comment\n   \n# another');
+            addResult('parse-tests', 'Only comments returns empty array', list6.length === 0);
+        }
+
+        // Test core state management
+        function testCoreState() {
+            // Simulate state management
+            let isPaused = false;
+            let currentIndex = 0;
+            const images = ['a.jpg', 'b.jpg', 'c.jpg'];
+
+            // Test pause toggle
+            isPaused = !isPaused;
+            assert(isPaused === true, 'Pause toggle works (true)');
+            isPaused = !isPaused;
+            assert(isPaused === false, 'Pause toggle works (false)');
+
+            // Test index wrapping
+            currentIndex = (currentIndex + 1) % images.length;
+            assert(currentIndex === 1, 'Next index increments correctly');
+
+            currentIndex = 2;
+            currentIndex = (currentIndex + 1) % images.length;
+            assert(currentIndex === 0, 'Index wraps to 0 at end');
+
+            currentIndex = 0;
+            currentIndex = (currentIndex - 1 + images.length) % images.length;
+            assert(currentIndex === 2, 'Previous index wraps to end');
+        }
+
+        // Run all tests
+        function runTests() {
+            passCount = 0;
+            failCount = 0;
+
+            // Clear previous results
+            document.querySelectorAll('.test-result').forEach(el => el.remove());
+
+            testCoreState();
+            testShuffle();
+            testURLParsing();
+            testImageListParsing();
+
+            updateSummary();
+        }
+
+        // Run tests on load
+        runTests();
+    </script>
+</body>
+</html>

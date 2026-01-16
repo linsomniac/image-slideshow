@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Image Slideshow</title>
+    <style>
+        /* AIDEV-NOTE: Full-screen slideshow with no scrollbars or margins */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+
+        .slideshow-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        /* AIDEV-NOTE: Images use object-fit: contain to scale properly while maintaining aspect ratio */
+        .slide {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .slide img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        /* Current slide visible, next slide off-screen right */
+        .slide.current {
+            transform: translateX(0);
+            z-index: 2;
+        }
+
+        .slide.next {
+            transform: translateX(100%);
+            z-index: 1;
+        }
+
+        .slide.prev {
+            transform: translateX(-100%);
+            z-index: 1;
+        }
+
+        /* Transition for smooth sliding */
+        .slide.transitioning {
+            transition: transform 0.5s ease-in-out;
+        }
+
+        /* Info card overlay */
+        .info-card {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.85);
+            color: #fff;
+            padding: 20px 30px;
+            border-radius: 10px;
+            z-index: 100;
+            max-width: 80%;
+            text-align: center;
+            display: none;
+        }
+
+        .info-card.visible {
+            display: block;
+        }
+
+        .info-card h3 {
+            margin-bottom: 10px;
+            font-size: 18px;
+            word-break: break-all;
+        }
+
+        .info-card p {
+            font-size: 14px;
+            color: #aaa;
+        }
+
+        /* Pause indicator */
+        .pause-indicator {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: #fff;
+            padding: 10px 15px;
+            border-radius: 5px;
+            z-index: 50;
+            display: none;
+            font-size: 14px;
+        }
+
+        .pause-indicator.visible {
+            display: block;
+        }
+
+        /* Loading/error messages */
+        .message {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-size: 18px;
+            text-align: center;
+            z-index: 200;
+        }
+
+        .message.error {
+            color: #ff6b6b;
+        }
+    </style>
+</head>
+<body>
+    <div class="slideshow-container" id="slideshow">
+        <div class="slide current" id="currentSlide">
+            <img id="currentImage" alt="Slideshow image">
+        </div>
+        <div class="slide next" id="nextSlide">
+            <img id="nextImage" alt="Next slideshow image">
+        </div>
+    </div>
+
+    <div class="info-card" id="infoCard">
+        <h3 id="infoFilename"></h3>
+        <p id="infoIndex"></p>
+    </div>
+
+    <div class="pause-indicator" id="pauseIndicator">PAUSED</div>
+
+    <div class="message" id="message"></div>
+
+    <script>
+        // AIDEV-NOTE: Main slideshow controller - handles all slideshow logic
+        // Configuration is read from URL parameters: imageListUrl, sleepTime
+
+        class Slideshow {
+            constructor() {
+                // Configuration from URL parameters
+                const params = new URLSearchParams(window.location.search);
+                this.imageListUrl = params.get('imageListUrl') || 'images.txt';
+                this.sleepTime = parseInt(params.get('sleepTime'), 10) || 5000;
+
+                // State
+                this.images = [];
+                this.currentIndex = 0;
+                this.isPaused = false;
+                this.isInfoVisible = false;
+                this.timer = null;
+                this.isTransitioning = false;
+
+                // DOM elements
+                this.container = document.getElementById('slideshow');
+                this.currentSlide = document.getElementById('currentSlide');
+                this.nextSlide = document.getElementById('nextSlide');
+                this.currentImage = document.getElementById('currentImage');
+                this.nextImage = document.getElementById('nextImage');
+                this.infoCard = document.getElementById('infoCard');
+                this.infoFilename = document.getElementById('infoFilename');
+                this.infoIndex = document.getElementById('infoIndex');
+                this.pauseIndicator = document.getElementById('pauseIndicator');
+                this.messageEl = document.getElementById('message');
+
+                // Touch tracking
+                this.touchStartX = 0;
+                this.touchStartY = 0;
+                this.touchStartTime = 0;
+                this.lastTapTime = 0;
+
+                this.init();
+            }
+
+            // AIDEV-NOTE: Fisher-Yates shuffle algorithm for randomizing image order
+            shuffleArray(array) {
+                const shuffled = [...array];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                return shuffled;
+            }
+
+            showMessage(text, isError = false) {
+                this.messageEl.textContent = text;
+                this.messageEl.className = isError ? 'message error' : 'message';
+                this.messageEl.style.display = 'block';
+            }
+
+            hideMessage() {
+                this.messageEl.style.display = 'none';
+            }
+
+            async init() {
+                this.showMessage('Loading images...');
+
+                try {
+                    // Fetch image list
+                    const response = await fetch(this.imageListUrl);
+                    if (!response.ok) {
+                        throw new Error(`Failed to load image list: ${response.status}`);
+                    }
+
+                    const text = await response.text();
+                    // Parse image list (one URL per line, skip empty lines)
+                    this.images = text.split('\n')
+                        .map(line => line.trim())
+                        .filter(line => line.length > 0 && !line.startsWith('#'));
+
+                    if (this.images.length === 0) {
+                        throw new Error('No images found in the list');
+                    }
+
+                    // Shuffle images
+                    this.images = this.shuffleArray(this.images);
+
+                    this.hideMessage();
+                    this.setupEventListeners();
+                    await this.loadCurrentImage();
+                    this.startSlideshow();
+
+                } catch (error) {
+                    this.showMessage(`Error: ${error.message}`, true);
+                    console.error('Slideshow initialization error:', error);
+                }
+            }
+
+            setupEventListeners() {
+                // Touch events
+                this.container.addEventListener('touchstart', (e) => this.handleTouchStart(e), { passive: true });
+                this.container.addEventListener('touchend', (e) => this.handleTouchEnd(e));
+
+                // Mouse events (for desktop testing)
+                this.container.addEventListener('click', (e) => this.handleClick(e));
+
+                // Keyboard events
+                document.addEventListener('keydown', (e) => this.handleKeydown(e));
+
+                // Handle transition end
+                this.currentSlide.addEventListener('transitionend', () => this.handleTransitionEnd());
+            }
+
+            async loadCurrentImage() {
+                return new Promise((resolve, reject) => {
+                    const src = this.images[this.currentIndex];
+                    this.currentImage.onload = () => {
+                        // Preload next image
+                        this.preloadNextImage();
+                        resolve();
+                    };
+                    this.currentImage.onerror = () => {
+                        console.error('Failed to load image:', src);
+                        // Skip to next image on error
+                        this.nextSlideAction();
+                        resolve();
+                    };
+                    this.currentImage.src = src;
+                });
+            }
+
+            // AIDEV-NOTE: Preloading ensures smooth transitions by loading the next image in advance
+            preloadNextImage() {
+                const nextIndex = (this.currentIndex + 1) % this.images.length;
+                this.nextImage.src = this.images[nextIndex];
+            }
+
+            startSlideshow() {
+                if (this.timer) {
+                    clearTimeout(this.timer);
+                }
+                if (!this.isPaused && this.images.length > 1) {
+                    this.timer = setTimeout(() => this.nextSlideAction(), this.sleepTime);
+                }
+            }
+
+            stopSlideshow() {
+                if (this.timer) {
+                    clearTimeout(this.timer);
+                    this.timer = null;
+                }
+            }
+
+            // AIDEV-NOTE: Transition animation - slides current image left, brings next from right
+            async nextSlideAction() {
+                if (this.isTransitioning || this.images.length <= 1) return;
+
+                this.stopSlideshow();
+                this.isTransitioning = true;
+
+                // Prepare next image
+                const nextIndex = (this.currentIndex + 1) % this.images.length;
+                this.nextImage.src = this.images[nextIndex];
+
+                // Wait for next image to load
+                await new Promise(resolve => {
+                    if (this.nextImage.complete) {
+                        resolve();
+                    } else {
+                        this.nextImage.onload = resolve;
+                        this.nextImage.onerror = resolve;
+                    }
+                });
+
+                // Position next slide
+                this.nextSlide.classList.remove('prev');
+                this.nextSlide.classList.add('next');
+
+                // Force reflow
+                void this.nextSlide.offsetWidth;
+
+                // Enable transitions
+                this.currentSlide.classList.add('transitioning');
+                this.nextSlide.classList.add('transitioning');
+
+                // Trigger animation
+                this.currentSlide.classList.add('prev');
+                this.currentSlide.classList.remove('current');
+                this.nextSlide.classList.add('current');
+                this.nextSlide.classList.remove('next');
+
+                this.currentIndex = nextIndex;
+            }
+
+            async prevSlideAction() {
+                if (this.isTransitioning || this.images.length <= 1) return;
+
+                this.stopSlideshow();
+                this.isTransitioning = true;
+
+                // Prepare previous image
+                const prevIndex = (this.currentIndex - 1 + this.images.length) % this.images.length;
+                this.nextImage.src = this.images[prevIndex];
+
+                // Wait for image to load
+                await new Promise(resolve => {
+                    if (this.nextImage.complete) {
+                        resolve();
+                    } else {
+                        this.nextImage.onload = resolve;
+                        this.nextImage.onerror = resolve;
+                    }
+                });
+
+                // Position next slide to the left
+                this.nextSlide.classList.remove('next');
+                this.nextSlide.classList.add('prev');
+
+                // Force reflow
+                void this.nextSlide.offsetWidth;
+
+                // Enable transitions
+                this.currentSlide.classList.add('transitioning');
+                this.nextSlide.classList.add('transitioning');
+
+                // Trigger animation (slide right)
+                this.currentSlide.classList.add('next');
+                this.currentSlide.classList.remove('current');
+                this.nextSlide.classList.add('current');
+                this.nextSlide.classList.remove('prev');
+
+                this.currentIndex = prevIndex;
+            }
+
+            handleTransitionEnd() {
+                // Swap slide references
+                const tempSlide = this.currentSlide;
+                const tempImage = this.currentImage;
+
+                this.currentSlide = this.nextSlide;
+                this.currentImage = this.nextImage;
+                this.nextSlide = tempSlide;
+                this.nextImage = tempImage;
+
+                // Remove transition classes
+                this.currentSlide.classList.remove('transitioning');
+                this.nextSlide.classList.remove('transitioning');
+
+                // Reset next slide position
+                this.nextSlide.classList.remove('current', 'prev');
+                this.nextSlide.classList.add('next');
+
+                this.isTransitioning = false;
+
+                // Preload next image
+                this.preloadNextImage();
+
+                // Resume slideshow
+                this.startSlideshow();
+            }
+
+            togglePause() {
+                this.isPaused = !this.isPaused;
+                this.pauseIndicator.classList.toggle('visible', this.isPaused);
+
+                if (this.isPaused) {
+                    this.stopSlideshow();
+                } else {
+                    this.startSlideshow();
+                }
+            }
+
+            toggleInfoCard() {
+                this.isInfoVisible = !this.isInfoVisible;
+
+                if (this.isInfoVisible) {
+                    const currentSrc = this.images[this.currentIndex];
+                    const filename = currentSrc.split('/').pop();
+                    this.infoFilename.textContent = filename;
+                    this.infoIndex.textContent = `Image ${this.currentIndex + 1} of ${this.images.length}`;
+                }
+
+                this.infoCard.classList.toggle('visible', this.isInfoVisible);
+            }
+
+            // AIDEV-NOTE: Touch handling with swipe detection and double-tap recognition
+            handleTouchStart(e) {
+                const touch = e.touches[0];
+                this.touchStartX = touch.clientX;
+                this.touchStartY = touch.clientY;
+                this.touchStartTime = Date.now();
+            }
+
+            handleTouchEnd(e) {
+                const touch = e.changedTouches[0];
+                const deltaX = touch.clientX - this.touchStartX;
+                const deltaY = touch.clientY - this.touchStartY;
+                const deltaTime = Date.now() - this.touchStartTime;
+
+                const swipeThreshold = 50;
+                const tapThreshold = 10;
+                const doubleTapDelay = 300;
+
+                // Check for swipe
+                if (Math.abs(deltaX) > swipeThreshold && Math.abs(deltaX) > Math.abs(deltaY) && deltaTime < 500) {
+                    if (deltaX < 0) {
+                        // Swipe left - next image
+                        this.isPaused = true;
+                        this.pauseIndicator.classList.add('visible');
+                        this.nextSlideAction();
+                    } else {
+                        // Swipe right - previous image
+                        this.isPaused = true;
+                        this.pauseIndicator.classList.add('visible');
+                        this.prevSlideAction();
+                    }
+                    return;
+                }
+
+                // Check for tap (not a swipe)
+                if (Math.abs(deltaX) < tapThreshold && Math.abs(deltaY) < tapThreshold) {
+                    const now = Date.now();
+
+                    // Hide info card if visible
+                    if (this.isInfoVisible) {
+                        this.toggleInfoCard();
+                        return;
+                    }
+
+                    // Check for double tap
+                    if (now - this.lastTapTime < doubleTapDelay) {
+                        // Double tap - show info
+                        this.toggleInfoCard();
+                        this.lastTapTime = 0;
+                    } else {
+                        // Single tap - toggle pause
+                        this.lastTapTime = now;
+                        setTimeout(() => {
+                            if (this.lastTapTime !== 0) {
+                                this.togglePause();
+                                this.lastTapTime = 0;
+                            }
+                        }, doubleTapDelay);
+                    }
+                }
+            }
+
+            // Desktop click handler
+            handleClick(e) {
+                // Hide info card if visible
+                if (this.isInfoVisible) {
+                    this.toggleInfoCard();
+                    return;
+                }
+                this.togglePause();
+            }
+
+            // Keyboard navigation for desktop testing
+            handleKeydown(e) {
+                switch(e.key) {
+                    case ' ':
+                        e.preventDefault();
+                        this.togglePause();
+                        break;
+                    case 'ArrowRight':
+                        this.nextSlideAction();
+                        break;
+                    case 'ArrowLeft':
+                        this.prevSlideAction();
+                        break;
+                    case 'i':
+                        this.toggleInfoCard();
+                        break;
+                }
+            }
+        }
+
+        // Initialize slideshow when DOM is ready
+        document.addEventListener('DOMContentLoaded', () => {
+            window.slideshow = new Slideshow();
+        });
+    </script>
+</body>
+</html>
