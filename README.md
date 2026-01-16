@@ -46,7 +46,7 @@ Configuration can be set in two ways:
 
 #### 1. Edit defaults in the file
 
-At the top of `slideshow.html`, edit the `CONFIG` object:
+At the very top of `slideshow.html` (in the `<head>` section), edit the `CONFIG` object:
 
 ```javascript
 const CONFIG = {

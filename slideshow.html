@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <!-- ===============================================================
+         CONFIGURATION - Edit these defaults as needed
+         URL parameters will override these values if provided
+         =============================================================== -->
+    <script>
+        const CONFIG = {
+            // Path to the image list file (one image URL per line)
+            imageListUrl: 'images.txt',
+
+            // Time between slides in milliseconds (will be clamped to 500-60000)
+            sleepTime: 5000,
+        };
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>Image Slideshow</title>
@@ -152,21 +166,8 @@
     <div class="message" id="message"></div>
 
     <script>
-        // =====================================================================
-        // CONFIGURATION - Edit these defaults as needed
-        // URL parameters will override these values if provided
-        // =====================================================================
-        const CONFIG = {
-            // Path to the image list file (one image URL per line)
-            imageListUrl: 'images.txt',
-
-            // Time between slides in milliseconds (will be clamped to 500-60000)
-            sleepTime: 5000,
-        };
-        // =====================================================================
-
         // AIDEV-NOTE: Main slideshow controller - handles all slideshow logic
-        // Configuration defaults above, overridden by URL parameters: imageListUrl, sleepTime
+        // Configuration is in the <head> section at top of file, overridden by URL parameters
 
         class Slideshow {
             // AIDEV-NOTE: Minimum and maximum sleep time to prevent CPU issues
