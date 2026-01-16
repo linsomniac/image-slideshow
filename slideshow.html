@@ -12,6 +12,10 @@
 
             // Time between slides in milliseconds (will be clamped to 500-60000)
             sleepTime: 5000,
+
+            // Prefix to prepend to each image path (e.g., '.', '/images', 'https://example.com/photos')
+            // Leave empty to use image paths as-is from the list
+            imagePrefix: '',
         };
     </script>
 
@@ -183,6 +187,7 @@
                 this.sleepTime = this.validateSleepTime(
                     params.get('sleepTime') ?? CONFIG.sleepTime
                 );
+                this.imagePrefix = params.get('imagePrefix') ?? CONFIG.imagePrefix;
 
                 // State
                 this.images = [];
@@ -260,6 +265,21 @@
                 );
             }
 
+            // AIDEV-NOTE: Apply image prefix to paths from the image list
+            // If prefix is empty, returns path as-is
+            // If prefix is set, prepends it with a '/' separator (unless prefix already ends with '/')
+            applyImagePrefix(path) {
+                if (!this.imagePrefix) {
+                    return path;
+                }
+
+                // If prefix ends with '/', just concatenate; otherwise add '/' between
+                if (this.imagePrefix.endsWith('/')) {
+                    return this.imagePrefix + path;
+                }
+                return this.imagePrefix + '/' + path;
+            }
+
             // AIDEV-NOTE: Fisher-Yates shuffle algorithm for randomizing image order
             shuffleArray(array) {
                 const shuffled = [...array];
@@ -294,7 +314,8 @@
                     // Parse image list (one URL per line, skip empty lines)
                     this.images = text.split('\n')
                         .map(line => line.trim())
-                        .filter(line => line.length > 0 && !line.startsWith('#'));
+                        .filter(line => line.length > 0 && !line.startsWith('#'))
+                        .map(path => this.applyImagePrefix(path));
 
                     if (this.images.length === 0) {
                         throw new Error('No images found in the list');

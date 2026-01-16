@@ -77,6 +77,27 @@ assert(validateSleepTime('0') === 5000, 'Zero sleepTime falls back to default');
 assert(validateSleepTime('invalid') === 5000, 'Non-numeric sleepTime falls back to default');
 assert(validateSleepTime(null) === 5000, 'Null sleepTime falls back to default');
 
+console.log('\n=== Image Prefix Tests ===');
+// AIDEV-NOTE: Test image prefix application
+function applyImagePrefix(prefix, path) {
+    if (!prefix) {
+        return path;
+    }
+    if (prefix.endsWith('/')) {
+        return prefix + path;
+    }
+    return prefix + '/' + path;
+}
+
+assert(applyImagePrefix('', 'foo.jpg') === 'foo.jpg', 'Empty prefix returns path as-is');
+assert(applyImagePrefix('.', 'foo.jpg') === './foo.jpg', 'Dot prefix adds slash');
+assert(applyImagePrefix('/images', 'foo.jpg') === '/images/foo.jpg', 'Path prefix adds slash');
+assert(applyImagePrefix('/images/', 'foo.jpg') === '/images/foo.jpg', 'Trailing slash prefix does not double slash');
+assert(applyImagePrefix('https://example.com/photos', 'foo.jpg') === 'https://example.com/photos/foo.jpg', 'URL prefix works');
+assert(applyImagePrefix('https://example.com/photos/', 'foo.jpg') === 'https://example.com/photos/foo.jpg', 'URL prefix with trailing slash works');
+assert(applyImagePrefix(null, 'foo.jpg') === 'foo.jpg', 'Null prefix returns path as-is');
+assert(applyImagePrefix(undefined, 'foo.jpg') === 'foo.jpg', 'Undefined prefix returns path as-is');
+
 console.log('\n=== Failed Image Tracking Tests ===');
 // AIDEV-NOTE: Test failed image tracking and skipping logic
 function findNextValidIndex(images, failedImages, currentIndex, direction = 1) {

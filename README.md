@@ -55,6 +55,10 @@ const CONFIG = {
 
     // Time between slides in milliseconds (will be clamped to 500-60000)
     sleepTime: 5000,
+
+    // Prefix to prepend to each image path (e.g., '.', '/images', 'https://example.com/photos')
+    // Leave empty to use image paths as-is from the list
+    imagePrefix: '',
 };
 ```
 
@@ -66,11 +70,13 @@ URL parameters override the file defaults:
 |-----------|---------|-------------|
 | `imageListUrl` | `images.txt` | Path to the image list file |
 | `sleepTime` | `5000` | Milliseconds between slides (500-60000) |
+| `imagePrefix` | (empty) | Prefix to prepend to each image path |
 
 Examples:
 ```
 slideshow.html?sleepTime=3000
 slideshow.html?imageListUrl=vacation.txt&sleepTime=10000
+slideshow.html?imagePrefix=/photos
 ```
 
 ### Image List Format
