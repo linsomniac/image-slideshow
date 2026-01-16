@@ -239,6 +239,7 @@
                 // State
                 this.images = [];
                 this.failedImages = new Set(); // Track failed image URLs
+                this.consecutiveFailures = 0; // Track consecutive load failures
                 this.currentIndex = 0;
                 this.isPaused = false;
                 this.isInfoVisible = false;
@@ -416,6 +417,8 @@
                 return new Promise((resolve, reject) => {
                     const src = this.images[this.currentIndex];
                     this.currentImage.onload = () => {
+                        // Reset consecutive failure counter on success
+                        this.consecutiveFailures = 0;
                         // Prime cache with next 5 images
                         this.preloader.ensureCached(
                             this.images, this.failedImages, this.currentIndex,
@@ -426,6 +429,14 @@
                     this.currentImage.onerror = () => {
                         console.error('Failed to load image:', src);
                         this.failedImages.add(src);
+                        this.consecutiveFailures++;
+
+                        // AIDEV-NOTE: Stop after 10 consecutive failures to prevent infinite loop
+                        if (this.consecutiveFailures >= 10) {
+                            this.showMessage(`Error loading image: ${src}`, true);
+                            resolve();
+                            return;
+                        }
 
                         // Check if all images have failed
                         if (this.failedImages.size >= this.images.length) {
@@ -499,26 +510,42 @@
                 this.nextImage.src = targetUrl;
 
                 // Wait for THIS SPECIFIC URL to load (fixes race condition)
-                await new Promise(resolve => {
+                const loadSuccess = await new Promise(resolve => {
                     // Must check both complete AND that src matches what we set
                     if (this.nextImage.complete && this.nextImage.src === targetUrl) {
-                        resolve();
+                        resolve(true);
                     } else {
                         const onLoad = () => {
                             this.nextImage.removeEventListener('load', onLoad);
                             this.nextImage.removeEventListener('error', onError);
-                            resolve();
+                            resolve(true);
                         };
                         const onError = () => {
                             this.nextImage.removeEventListener('load', onLoad);
                             this.nextImage.removeEventListener('error', onError);
                             this.failedImages.add(targetUrl);
-                            resolve();
+                            resolve(false);
                         };
                         this.nextImage.addEventListener('load', onLoad);
                         this.nextImage.addEventListener('error', onError);
                     }
                 });
+
+                // Track consecutive failures
+                if (loadSuccess) {
+                    this.consecutiveFailures = 0;
+                } else {
+                    this.consecutiveFailures++;
+                    if (this.consecutiveFailures >= 10) {
+                        this.isTransitioning = false;
+                        this.showMessage(`Error loading image: ${targetUrl}`, true);
+                        return;
+                    }
+                    // Retry with next image
+                    this.isTransitioning = false;
+                    this.nextSlideAction();
+                    return;
+                }
 
                 // Position next slide
                 this.nextSlide.classList.remove('prev');
@@ -560,25 +587,41 @@
                 this.nextImage.src = targetUrl;
 
                 // Wait for THIS SPECIFIC URL to load (fixes race condition)
-                await new Promise(resolve => {
+                const loadSuccess = await new Promise(resolve => {
                     if (this.nextImage.complete && this.nextImage.src === targetUrl) {
-                        resolve();
+                        resolve(true);
                     } else {
                         const onLoad = () => {
                             this.nextImage.removeEventListener('load', onLoad);
                             this.nextImage.removeEventListener('error', onError);
-                            resolve();
+                            resolve(true);
                         };
                         const onError = () => {
                             this.nextImage.removeEventListener('load', onLoad);
                             this.nextImage.removeEventListener('error', onError);
                             this.failedImages.add(targetUrl);
-                            resolve();
+                            resolve(false);
                         };
                         this.nextImage.addEventListener('load', onLoad);
                         this.nextImage.addEventListener('error', onError);
                     }
                 });
+
+                // Track consecutive failures
+                if (loadSuccess) {
+                    this.consecutiveFailures = 0;
+                } else {
+                    this.consecutiveFailures++;
+                    if (this.consecutiveFailures >= 10) {
+                        this.isTransitioning = false;
+                        this.showMessage(`Error loading image: ${targetUrl}`, true);
+                        return;
+                    }
+                    // Retry with previous image
+                    this.isTransitioning = false;
+                    this.prevSlideAction();
+                    return;
+                }
 
                 // Position next slide to the left
                 this.nextSlide.classList.remove('next');
